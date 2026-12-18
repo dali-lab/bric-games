@@ -22,13 +22,17 @@ const OPENING_QUEST_HASH = "opening-quest"
 const EXTERNAL_QUEST_READY = "threadbare:ready"
 
 ## Message to a StoryQuest in an iframe: start the opening quest, with the
-## settings of the game that embeds it in [code]settings[/code].
+## settings of the game that embeds it in [code]settings[/code]. To continue
+## the quest where the player abandoned it, [code]suspended[/code] has the
+## state that the StoryQuest returned then.
 const EXTERNAL_QUEST_START = "threadbare:start"
 
 ## Message from a StoryQuest in an iframe, instead of going to the home scene:
 ## [code]completed[/code] is false if the quest was abandoned,
 ## [code]threads[/code] has the names of the thread types collected, in order,
-## and [code]settings[/code] has the settings.
+## and [code]settings[/code] has the settings. If the player abandoned the
+## quest from the pause menu, [code]suspended[/code] has its state, see
+## [method SuspendedQuestState.to_json_data].
 const EXTERNAL_QUEST_RETURN = "threadbare:return"
 
 ## Proxy object for the 'window' DOM object, or null if not running on the web
@@ -121,15 +125,24 @@ func _restore_from_hash() -> void:
 ## Start [constant ThreadbareProjectSettings.OPENING_QUEST] from its first scene,
 ## clearing the game state like starting a new game from the title screen.
 func _start_opening_quest() -> void:
-	var opening_quest := load(
-		ThreadbareProjectSettings.get_setting(ThreadbareProjectSettings.OPENING_QUEST)
-	) as Quest
+	var opening_quest := _set_opening_quest()
+	if opening_quest:
+		change_to_file(opening_quest.first_scene)
+
+
+## Clear the game state and set [constant ThreadbareProjectSettings.OPENING_QUEST]
+## as the current quest. Return it, or null if there is none.
+func _set_opening_quest() -> Quest:
+	var opening_quest := (
+		load(ThreadbareProjectSettings.get_setting(ThreadbareProjectSettings.OPENING_QUEST))
+		as Quest
+	)
 	if not opening_quest:
 		push_error("No opening quest to start from the URL hash")
-		return
+		return null
 	GameState.clear()
 	GameState.set_quest(opening_quest)
-	change_to_file(opening_quest.first_scene)
+	return opening_quest
 
 
 ## Tell the embedding game that this StoryQuest is ready, and wait for its
@@ -139,7 +152,7 @@ func _wait_for_start() -> void:
 	Transitions.do_out_transition(Transition.Effect.FADE, 0.0)
 	_on_parent_message_ref = JavaScriptBridge.create_callback(_on_parent_message)
 	_window.addEventListener("message", _on_parent_message_ref)
-	_post_to_parent({ "type": EXTERNAL_QUEST_READY })
+	_post_to_parent({"type": EXTERNAL_QUEST_READY})
 
 
 func _on_parent_message(args: Array) -> void:
@@ -156,8 +169,28 @@ func _on_parent_message(args: Array) -> void:
 		Settings.apply_settings_text(settings_text)
 	AudioServer.set_bus_mute(0, false)
 	get_tree().paused = false
-	_start_opening_quest()
+	if data.has("suspended"):
+		_continue_opening_quest(data["suspended"])
+	else:
+		_start_opening_quest()
 	Transitions.do_in_transition()
+
+
+## Continue [constant ThreadbareProjectSettings.OPENING_QUEST] where the player
+## abandoned it, from [param suspended], the state that this StoryQuest returned
+## then. If it isn't valid, start the quest over.
+func _continue_opening_quest(suspended: Variant) -> void:
+	var opening_quest := _set_opening_quest()
+	if not opening_quest:
+		return
+	var suspended_state := SuspendedQuestState.from_json_data(suspended, opening_quest)
+	if not suspended_state:
+		push_warning("Invalid suspended state of the StoryQuest, starting it over")
+		change_to_file(opening_quest.first_scene)
+		return
+	GameState.global.suspended_quests[opening_quest.resource_path] = suspended_state
+	GameState.restore_quest()
+	change_to_file(GameState.scene.path, GameState.scene.spawn_point)
 
 
 ## Return the message for the embedding game when leaving the StoryQuest, see
@@ -167,12 +200,21 @@ func get_return_message() -> Dictionary:
 	if GameState.quest:
 		for item: InventoryItem in GameState.quest.inventory.items:
 			threads.append(item.type_name())
-	return {
+	var message := {
 		"type": EXTERNAL_QUEST_RETURN,
 		"completed": GameState.quest != null,
 		"threads": threads,
 		"settings": Settings.get_settings_text(),
 	}
+	var opening_quest_path := ResourceUID.ensure_path(
+		ThreadbareProjectSettings.get_setting(ThreadbareProjectSettings.OPENING_QUEST)
+	)
+	var suspended_state: SuspendedQuestState = GameState.global.suspended_quests.get(
+		opening_quest_path
+	)
+	if not GameState.quest and suspended_state:
+		message["suspended"] = suspended_state.to_json_data()
+	return message
 
 
 ## Instead of going to the home scene, return to the embedding game, and wait
