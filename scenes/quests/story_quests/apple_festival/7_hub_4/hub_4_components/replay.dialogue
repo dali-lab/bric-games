@@ -16,4 +16,7 @@ Which level do you want to replay?
 - Gears
 	set replay_level = "gears"
 	=> END
+- Go back to the main game
+	set replay_level = "home"
+	=> END
 - Stay here => END

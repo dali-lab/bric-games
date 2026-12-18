@@ -9,6 +9,9 @@ const LEVELS: Dictionary[String, String] = {
 	"sneaking": REPLAY_DIR + "stealth_replay.tscn",
 	"gears": "uid://cagcg8dpqjcvn",
 }
+## Not a level: go back to the home scene. When this StoryQuest plays in an
+## iframe of the main game, that returns to the main game.
+const HOME := "home"
 
 @export_enum("forest", "mill") var cue: String = "forest"
 
@@ -31,7 +34,14 @@ func _on_body_entered(body: Node2D) -> void:
 	if not is_inside_tree() or not is_instance_valid(player):
 		return
 
-	if not replay_level.is_empty():
+	if replay_level == HOME:
+		var home_scene: String = ThreadbareProjectSettings.get_setting(
+			ThreadbareProjectSettings.HOME_SCENE
+		)
+		await SceneSwitcher.change_to_file_with_transition(
+			home_scene, ^"", Transition.Effect.FADE, Transition.Effect.FADE
+		)
+	elif not replay_level.is_empty():
 		await SceneSwitcher.change_to_file_with_transition(
 			LEVELS[replay_level], ^"", Transition.Effect.FADE, Transition.Effect.FADE
 		)

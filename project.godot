@@ -10,7 +10,7 @@ config_version=5
 
 [application]
 
-config/name="Threadbare"
+config/name="Apple Festival"
 config/tags=PackedStringArray("2d", "endless", "game", "tilemap", "top_down")
 run/main_scene="uid://huuo8mnwsphv"
 config/project_settings_override="user://custom_overrides.cfg"
@@ -339,5 +339,6 @@ renderer/rendering_method.mobile="gl_compatibility"
 
 [threadbare]
 
+general/opening_quest="uid://cnfbhmhlapi0d"
 general/home_scene.bric_cider="uid://stdqc6ttomff"
 general/opening_quest.bric_cider="uid://cnfbhmhlapi0d"
